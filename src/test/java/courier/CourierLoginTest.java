@@ -1,13 +1,12 @@
 package courier;
 
-import io.qameta.allure.Description;
-import io.qameta.allure.Step;
-import io.qameta.allure.junit4.DisplayName;
+import io.qameta.allure.*;
 import io.restassured.RestAssured;
 import io.restassured.response.Response;
-import org.junit.After;
-import org.junit.Before;
-import org.junit.Test;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -16,7 +15,9 @@ import static io.restassured.RestAssured.given;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
 
+
 @DisplayName("Тесты авторизации курьера в системе")
+
 public class CourierLoginTest {
 
     private static final String LOGIN_COURIER_ENDPOINT = "/api/v1/courier/login";
@@ -25,8 +26,7 @@ public class CourierLoginTest {
     private String testPassword;
     private String testFirstName;
 
-    @Before
-    @Step("Настройка тестового окружения - создание тестового курьера")
+    @BeforeEach
     public void setUp() {
         RestAssured.baseURI = "https://qa-scooter.praktikum-services.ru";
 
@@ -36,8 +36,7 @@ public class CourierLoginTest {
         testFirstName = courierData[2];
     }
 
-    @After
-    @Step("Очистка тестовых данных - удаление тестового курьера")
+    @AfterEach
     public void tearDown() {
         CourierHelper.deleteCourierIfExists(testLogin, testPassword);
     }
@@ -75,18 +74,6 @@ public class CourierLoginTest {
                 .statusCode(400)
                 .body("message", equalTo("Недостаточно данных для входа"));
     }
-
-//    @Test
-//    @DisplayName("Авторизация без указания пароля")
-//    @Description("Проверка ошибки при попытке авторизации без обязательного поля 'password'")
-//    public void testLoginWithoutPasswordField() {
-//        Map<String, String> loginData = new HashMap<>();
-//        loginData.put("login", testLogin);
-//
-//        performLoginRequest(loginData)
-//                .statusCode(400)
-//                .body("message", equalTo("Недостаточно данных для входа"));
-//    }
 
     @Test
     @DisplayName("Авторизация несуществующего пользователя")
@@ -137,27 +124,39 @@ public class CourierLoginTest {
         Map<String, String> loginData = new HashMap<>();
         loginData.put("login", login);
         loginData.put("password", password);
+
+        Allure.addAttachment("Данные авторизации", "text/plain",
+                "Логин: " + login + "\nПароль: " + (password.isEmpty() ? "не указан" : "указан"));
+
         return loginData;
     }
 
     @Step("Выполнение запроса на авторизацию курьера")
     private io.restassured.response.ValidatableResponse performLoginRequest(Map<String, String> loginData) {
-        return given()
+        Response response = given()
                 .header("Content-Type", "application/json")
                 .body(loginData)
                 .when()
-                .post(LOGIN_COURIER_ENDPOINT)
-                .then();
+                .post(LOGIN_COURIER_ENDPOINT);
+
+        Allure.addAttachment("Ответ сервера", "text/plain",
+                "Status: " + response.getStatusCode() + "\nBody: " + response.getBody().asString());
+
+        return response.then();
     }
 
     @Step("Извлечение ID курьера из ответа")
     private int extractCourierId(Response response) {
-        return response.path("id");
+        int courierId = response.path("id");
+        Allure.addAttachment("ID курьера", "text/plain", "Полученный ID: " + courierId);
+        return courierId;
     }
 
     @Step("Проверка валидности ID курьера: {courierId}")
     private void verifyCourierId(String courierId) {
         assertThat(courierId, notNullValue());
         assertThat(Integer.parseInt(courierId), greaterThan(0));
+
+        Allure.addAttachment("Проверка ID", "text/plain", "ID курьера валиден: " + courierId);
     }
 }

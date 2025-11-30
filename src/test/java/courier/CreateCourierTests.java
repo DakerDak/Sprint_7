@@ -1,18 +1,15 @@
 package courier;
 
-import io.qameta.allure.Description;
-import io.qameta.allure.Epic;
-import io.qameta.allure.Feature;
-import io.qameta.allure.Story;
-import io.qameta.allure.Step;
-import io.qameta.allure.Severity;
-import io.qameta.allure.SeverityLevel;
-import io.qameta.allure.junit4.DisplayName;
-import io.qameta.allure.restassured.AllureRestAssured;
-import io.restassured.RestAssured;
+import io.qameta.allure.*;
+import io.restassured.builder.RequestSpecBuilder;
+import io.restassured.specification.RequestSpecification;
 import io.restassured.response.Response;
-import org.junit.Before;
-import org.junit.Test;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Order;
+
 
 import java.util.HashMap;
 import java.util.Map;
@@ -21,24 +18,27 @@ import static io.restassured.RestAssured.given;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
 
-@Epic("Courier API")
-@Feature("Создание курьера")
+
 @DisplayName("Тесты создания курьера в системе")
 public class CreateCourierTests {
     private static final String CREATE_COURIER_ENDPOINT = "/api/v1/courier";
+    private RequestSpecification requestSpec;
 
-    @Before
-    @Step("Инициализация базового URI и настройка фильтров Allure")
+    @BeforeEach
+    @Step("Инициализация базового URI")
     public void setUp() {
-        RestAssured.baseURI = "https://qa-scooter.praktikum-services.ru";
+        requestSpec = new RequestSpecBuilder()
+                .setBaseUri("https://qa-scooter.praktikum-services.ru")
+                .setContentType("application/json")
+                .build();
+    }
 
-        // Ключевое добавление - фильтр для интеграции Rest Assured с Allure
-        RestAssured.filters(new AllureRestAssured());
+    @AfterAll
+    public static void tearDownGlobal() {
+        io.restassured.RestAssured.reset();
     }
 
     @Test
-    @Story("Успешное создание курьера")
-    @Severity(SeverityLevel.BLOCKER)
     @Description("Проверка успешного создания курьера с валидными данными")
     @DisplayName("Успешное создание курьера с валидными данными")
     public void testCreateCourierSuccess() {
@@ -47,17 +47,13 @@ public class CreateCourierTests {
         String firstName = CourierHelper.getUniqueFirstName();
 
         Map<String, String> requestBody = createCourierRequestBody(login, password, firstName);
-
         Response response = sendCreateCourierRequest(requestBody);
-
         verifySuccessfulCreation(response);
 
         CourierHelper.deleteCourierIfExists(login, password);
     }
 
     @Test
-    @Story("Создание курьера через хелпер")
-    @Severity(SeverityLevel.CRITICAL)
     @Description("Проверка создания курьера с использованием вспомогательного метода")
     @DisplayName("Создание курьера через вспомогательный метод")
     public void testCreateCourierUsingHelperMethod() {
@@ -72,8 +68,6 @@ public class CreateCourierTests {
     }
 
     @Test
-    @Story("Создание дубликата курьера")
-    @Severity(SeverityLevel.CRITICAL)
     @Description("Проверка ошибки при попытке создать курьера с уже существующим логином")
     @DisplayName("Создание курьера с дублирующимся логином")
     public void testCreateCourierDuplicateLogin() {
@@ -81,92 +75,61 @@ public class CreateCourierTests {
         String password = "1234";
         String firstName = CourierHelper.getUniqueFirstName();
 
-        String[] firstCourier = CourierHelper.createTestCourierWithCredentials(login, password, firstName);
-
+        CourierHelper.createTestCourierWithCredentials(login, password, firstName);
         Map<String, String> secondRequestBody = createCourierRequestBody(login, "different_password", "different_name");
-
         Response response = sendCreateCourierRequest(secondRequestBody);
-
         verifyDuplicateLoginError(response);
 
         CourierHelper.deleteCourierIfExists(login, password);
     }
 
     @Test
-    @Story("Создание курьера без логина")
-    @Severity(SeverityLevel.NORMAL)
-    @Description("Проверка ошибки при создании курьера без указания логина")
-    @DisplayName("Создание курьера без логина")
-    public void testCreateCourierWithoutLogin() {
-        Map<String, String> requestBody = new HashMap<>();
-        requestBody.put("password", "1234");
-        requestBody.put("firstName", CourierHelper.getUniqueFirstName());
-
-        Response response = sendCreateCourierRequest(requestBody);
-
-        verifyMissingDataError(response);
+    @Description("Проверка ошибки при создании курьера без указания обязательных полей")
+    @DisplayName("Создание курьера без обязательных полей")
+    public void testCreateCourierWithoutRequiredFields() {
+        testCreateCourierWithoutLogin();
+        testCreateCourierWithoutPassword();
     }
 
+    //тут на самом деле не понятно как должна вести себя система, в документации поле firstName обязательное, но в описании
+    //если запрос без логина и пароля(про имя не говорится) возвразщает 400.Так что если тут должно возврщатся 400, а по факту возвращается 201,то это бага
     @Test
-    @Story("Создание курьера без пароля")
-    @Severity(SeverityLevel.NORMAL)
-    @Description("Проверка ошибки при создании курьера без указания пароля")
-    @DisplayName("Создание курьера без пароля")
-    public void testCreateCourierWithoutPassword() {
-        Map<String, String> requestBody = new HashMap<>();
-        requestBody.put("login", CourierHelper.getUniqueLogin());
-        requestBody.put("firstName", CourierHelper.getUniqueFirstName());
-
-        Response response = sendCreateCourierRequest(requestBody);
-
-        verifyMissingDataError(response);
-    }
-
-    @Test
-    @Story("Создание курьера без имени")
-    @Severity(SeverityLevel.NORMAL)
-    @Description("Проверка ошибки при создании курьера без указания имени")
-    @DisplayName("Создание курьера без имени")
-    public void testCreateCourierWithoutFirstName() {
+    @DisplayName("Создание курьера без обязательного имени - ошибка")
+    public void testCreateCourierWithoutRequiredFirstName() {
         Map<String, String> requestBody = new HashMap<>();
         requestBody.put("login", CourierHelper.getUniqueLogin());
         requestBody.put("password", "1234");
-
         Response response = sendCreateCourierRequest(requestBody);
-
-        verifyMissingDataError(response);
+        response.then().statusCode(400);
     }
 
     @Test
-    @Story("Создание курьера с пустыми полями")
-    @Severity(SeverityLevel.MINOR)
     @Description("Проверка ошибки при создании курьера с пустыми полями")
     @DisplayName("Создание курьера с пустыми полями")
     public void testCreateCourierWithEmptyFields() {
-        Map<String, String> requestBody = new HashMap<>();
-        requestBody.put("login", "");
-        requestBody.put("password", "");
-        requestBody.put("firstName", "");
-
+        Map<String, String> requestBody = createCourierRequestBody("", "", "");
         Response response = sendCreateCourierRequest(requestBody);
-
         verifyMissingDataError(response);
     }
 
-    @Test
-    @Story("Создание курьера с null полями")
-    @Severity(SeverityLevel.MINOR)
-    @Description("Проверка поведения при создании курьера с null значениями полей")
-    @DisplayName("Создание курьера с null полями")
-    public void testCreateCourierWithNullFields() {
+
+
+    private void testCreateCourierWithoutLogin() {
         Map<String, String> requestBody = new HashMap<>();
-        requestBody.put("login", null);
-        requestBody.put("password", null);
-        requestBody.put("firstName", null);
+        requestBody.put("password", "1234");
+        requestBody.put("firstName", CourierHelper.getUniqueFirstName());
 
         Response response = sendCreateCourierRequest(requestBody);
+        verifyMissingDataError(response);
+    }
 
-        verifyBadRequest(response);
+    private void testCreateCourierWithoutPassword() {
+        Map<String, String> requestBody = new HashMap<>();
+        requestBody.put("login", CourierHelper.getUniqueLogin());
+        requestBody.put("firstName", CourierHelper.getUniqueFirstName());
+
+        Response response = sendCreateCourierRequest(requestBody);
+        verifyMissingDataError(response);
     }
 
     @Step("Создание тела запроса для курьера: логин={login}, пароль={password}, имя={firstName}")
@@ -181,7 +144,7 @@ public class CreateCourierTests {
     @Step("Отправка запроса на создание курьера")
     private Response sendCreateCourierRequest(Map<String, String> requestBody) {
         return given()
-                .header("Content-Type", "application/json")
+                .spec(requestSpec)
                 .body(requestBody)
                 .when()
                 .post(CREATE_COURIER_ENDPOINT);

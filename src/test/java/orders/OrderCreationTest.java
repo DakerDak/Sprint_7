@@ -1,89 +1,119 @@
 package orders;
 
 import io.qameta.allure.*;
-import io.qameta.allure.junit4.DisplayName;
-import io.qameta.allure.restassured.AllureRestAssured;
-import io.restassured.RestAssured;
+import io.restassured.builder.RequestSpecBuilder;
+import io.restassured.specification.RequestSpecification;
 import io.restassured.response.Response;
-import org.junit.Before;
-import org.junit.Test;
-import org.junit.runner.RunWith;
-import org.junit.runners.Parameterized;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.ValueSource;
+import io.restassured.RestAssured;
 
 import java.util.Arrays;
-import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import static io.restassured.RestAssured.given;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.greaterThan;
 import static org.hamcrest.Matchers.notNullValue;
 
-@RunWith(Parameterized.class)
-@Epic("Orders API")
-@Feature("Создание заказа")
-@Story("Создание заказа с разными цветами")
+
 @DisplayName("Параметризованные тесты создания заказа с разными цветами")
 public class OrderCreationTest {
 
-    private List<String> colors;
-    private String scenarioName;
+    private RequestSpecification requestSpec;
 
-    public OrderCreationTest(List<String> colors, String scenarioName) {
-        this.colors = colors;
-        this.scenarioName = scenarioName;
-    }
-
-    @Before
+    @BeforeEach
+    @Step("Инициализация спецификации запроса")
     public void setUp() {
-        RestAssured.baseURI = "https://qa-scooter.praktikum-services.ru";
-        RestAssured.filters(new AllureRestAssured());
+        requestSpec = new RequestSpecBuilder()
+                .setBaseUri("https://qa-scooter.praktikum-services.ru")
+                .setBasePath("/api/v1")
+                .setContentType("application/json")
+                .build();
     }
 
-    @Parameterized.Parameters(name = "{index}: Создание заказа с цветом ({1})")
-    public static Collection<Object[]> testData() {
-        return Arrays.asList(new Object[][]{
-                {Arrays.asList("BLACK"), "BLACK"},
-                {Arrays.asList("GREY"), "GREY"},
-                {Arrays.asList("BLACK", "GREY"), "BLACK_GREY"},
-                {Arrays.asList(), "NO_COLOR"},
-                {null, "NULL_COLOR"}
-        });
+    @AfterAll
+    public static void tearDownGlobal() {
+        RestAssured.reset();
+    }
+
+    @ParameterizedTest(name = "Создание заказа с цветом: {0}")
+    @ValueSource(strings = {"BLACK", "GREY"})
+    @DisplayName("Создание заказа с одним цветом")
+    public void testCreateOrderWithSingleColor(String color) {
+        List<String> colors = Arrays.asList(color);
+        Map<String, Object> requestBody = createOrderRequestBody(colors, "Цвет: " + color);
+        Response response = sendCreateOrderRequest(requestBody);
+
+        verifyOrderCreatedSuccessfully(response);
+        verifyTrackNumber(response);
+    }
+
+    @ParameterizedTest(name = "Создание заказа с комбинацией: {0}")
+    @CsvSource({
+            "BLACK, Один цвет BLACK",
+            "GREY, Один цвет GREY",
+            "BLACK_GREY, Два цвета BLACK и GREY"
+    })
+    @DisplayName("Создание заказа с разными комбинациями цветов")
+    public void testCreateOrderWithColorCombinations(String colorString, String scenario) {
+        List<String> colors = parseColorString(colorString);
+        Map<String, Object> requestBody = createOrderRequestBody(colors, scenario);
+        Response response = sendCreateOrderRequest(requestBody);
+
+        verifyOrderCreatedSuccessfully(response);
+        verifyTrackNumber(response);
+    }
+
+    @ParameterizedTest(name = "Создание заказа без цвета: {0}")
+    @NullAndEmptySource
+    @DisplayName("Создание заказа без указания цвета")
+    public void testCreateOrderWithoutColor(List<String> colors) {
+        String scenarioName = colors == null ? "NULL цвет" : "Пустой список цветов";
+        Map<String, Object> requestBody = createOrderRequestBody(colors, scenarioName);
+        Response response = sendCreateOrderRequest(requestBody);
+
+        verifyOrderCreatedSuccessfully(response);
+        verifyTrackNumber(response);
     }
 
     @Test
-    @Severity(SeverityLevel.CRITICAL)
-    @Description("Создание заказа с разными цветами самоката")
-    @DisplayName("Создание заказа - ")
-    public void testCreateOrderWithColors() {
-        // Динамически обновляем имя теста для Allure
-        setDynamicTestName("Создание заказа с цветом (" + scenarioName + ")");
-
-        Map<String, Object> requestBody = createOrderRequestBody(colors);
+    @DisplayName("Создание заказа без поля color")
+    public void testCreateOrderWithoutColorField() {
+        Map<String, Object> requestBody = createBaseOrderRequestBody();
         Response response = sendCreateOrderRequest(requestBody);
+
         verifyOrderCreatedSuccessfully(response);
-
-        int track = extractTrackNumber(response);
-        verifyTrackNumber(track);
-        logTestDetails(colors, track);
+        verifyTrackNumber(response);
     }
 
-    @Step("Установка динамического имени теста: {testName}")
-    private void setDynamicTestName(String testName) {
-        Allure.getLifecycle().updateTestCase(testResult -> {
-            testResult.setName(testName);
-        });
-
-        // Также добавляем параметры как вложения для лучшей видимости
-        Allure.addAttachment("Параметры теста",
-                "text/plain",
-                "Сценарий: " + scenarioName + "\n" +
-                        "Цвета: " + colors);
+    private List<String> parseColorString(String colorString) {
+        if ("BLACK_GREY".equals(colorString)) {
+            return Arrays.asList("BLACK", "GREY");
+        }
+        return Arrays.asList(colorString);
     }
 
-    @Step("Создание тела запроса для заказа с цветами: {colors}")
-    private Map<String, Object> createOrderRequestBody(List<String> colors) {
+    @Step("Создание тела запроса для заказа")
+    private Map<String, Object> createOrderRequestBody(List<String> colors, String scenarioName) {
+        Map<String, Object> body = createBaseOrderRequestBody();
+
+        if (colors != null && !colors.isEmpty()) {
+            body.put("color", colors);
+        }
+
+        return body;
+    }
+
+    private Map<String, Object> createBaseOrderRequestBody() {
         Map<String, Object> body = new HashMap<>();
         body.put("firstName", "Naruto");
         body.put("lastName", "Uchiha");
@@ -91,22 +121,18 @@ public class OrderCreationTest {
         body.put("metroStation", 4);
         body.put("phone", "+7 800 355 35 35");
         body.put("rentTime", 5);
-        body.put("deliveryDate", "2020-06-06");
+        body.put("deliveryDate", "2024-12-31");
         body.put("comment", "Saske, come back to Konoha");
-
-        if (colors != null) {
-            body.put("color", colors);
-        }
-
         return body;
     }
 
     @Step("Отправка POST запроса на создание заказа")
     private Response sendCreateOrderRequest(Map<String, Object> requestBody) {
-        return RestAssured.given()
-                .header("Content-Type", "application/json")
+        return given()
+                .spec(requestSpec)
                 .body(requestBody)
-                .post("/api/v1/orders");
+                .when()
+                .post("/orders");
     }
 
     @Step("Проверка успешного создания заказа")
@@ -116,23 +142,9 @@ public class OrderCreationTest {
                 .body("track", notNullValue());
     }
 
-    @Step("Извлечение номера трека заказа из ответа")
-    private int extractTrackNumber(Response response) {
-        return response.jsonPath().getInt("track");
-    }
-
-    @Step("Проверка валидности номера трека: {track}")
-    private void verifyTrackNumber(int track) {
+    @Step("Проверка валидности номера трека")
+    private void verifyTrackNumber(Response response) {
+        int track = response.jsonPath().getInt("track");
         assertThat("Track number should be greater than 0", track, greaterThan(0));
-    }
-
-    @Step("Логирование деталей теста: цвета = {colors}, трек = {track}")
-    private void logTestDetails(List<String> colors, int track) {
-        Allure.addAttachment("Результаты теста",
-                "text/plain",
-                "Сценарий: " + scenarioName + "\n" +
-                        "Цвета: " + colors + "\n" +
-                        "Номер трека: " + track + "\n" +
-                        "Статус: УСПЕШНО");
     }
 }
