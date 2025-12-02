@@ -4,11 +4,7 @@ import io.qameta.allure.*;
 import io.restassured.builder.RequestSpecBuilder;
 import io.restassured.specification.RequestSpecification;
 import io.restassured.response.Response;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.Order;
+import org.junit.jupiter.api.*;
 
 
 import java.util.HashMap;
@@ -23,6 +19,8 @@ import static org.hamcrest.Matchers.*;
 public class CreateCourierTests {
     private static final String CREATE_COURIER_ENDPOINT = "/api/v1/courier";
     private RequestSpecification requestSpec;
+    private String login;
+    private String password;
 
     @BeforeEach
     @Step("Инициализация базового URI")
@@ -32,7 +30,22 @@ public class CreateCourierTests {
                 .setContentType("application/json")
                 .build();
     }
+    @AfterEach
+    @Step("Очистка тестовых данных после теста")
+    public void tearDown() {
+        // Удаляем курьера, если он был создан в тесте
+        if (login != null && password != null) {
+            try {
 
+                CourierHelper.deleteCourierIfExists(login, password);
+                System.out.println("Курьер успешно удален: " + login);
+            } catch (Exception e) {
+                System.err.println("Ошибка при удалении курьера " + login + ": " + e.getMessage());
+            }
+        } else {
+            System.out.println("Удаление курьера не требуется (логин или пароль не указаны)");
+        }
+    }
     @AfterAll
     public static void tearDownGlobal() {
         io.restassured.RestAssured.reset();
@@ -42,15 +55,15 @@ public class CreateCourierTests {
     @Description("Проверка успешного создания курьера с валидными данными")
     @DisplayName("Успешное создание курьера с валидными данными")
     public void testCreateCourierSuccess() {
-        String login = CourierHelper.getUniqueLogin();
-        String password = "1234";
+        login = CourierHelper.getUniqueLogin();
+        password = "1234";
         String firstName = CourierHelper.getUniqueFirstName();
 
         Map<String, String> requestBody = createCourierRequestBody(login, password, firstName);
         Response response = sendCreateCourierRequest(requestBody);
         verifySuccessfulCreation(response);
 
-        CourierHelper.deleteCourierIfExists(login, password);
+
     }
 
     @Test
@@ -58,21 +71,20 @@ public class CreateCourierTests {
     @DisplayName("Создание курьера через вспомогательный метод")
     public void testCreateCourierUsingHelperMethod() {
         String[] courierData = CourierHelper.createTestCourier();
-        String login = courierData[0];
-        String password = courierData[1];
+        login = courierData[0];
+        password = courierData[1];
 
         String courierId = CourierHelper.loginCourierAndGetId(login, password);
         assertThat("Курьер должен быть создан и доступен для логина", courierId, notNullValue());
 
-        CourierHelper.deleteCourierIfExists(login, password);
     }
 
     @Test
     @Description("Проверка ошибки при попытке создать курьера с уже существующим логином")
     @DisplayName("Создание курьера с дублирующимся логином")
     public void testCreateCourierDuplicateLogin() {
-        String login = CourierHelper.getUniqueLogin();
-        String password = "1234";
+        login = CourierHelper.getUniqueLogin();
+        password = "1234";
         String firstName = CourierHelper.getUniqueFirstName();
 
         CourierHelper.createTestCourierWithCredentials(login, password, firstName);
@@ -80,13 +92,15 @@ public class CreateCourierTests {
         Response response = sendCreateCourierRequest(secondRequestBody);
         verifyDuplicateLoginError(response);
 
-        CourierHelper.deleteCourierIfExists(login, password);
+
     }
 
     @Test
     @Description("Проверка ошибки при создании курьера без указания обязательных полей")
     @DisplayName("Создание курьера без обязательных полей")
     public void testCreateCourierWithoutRequiredFields() {
+        login = null;
+        password = null;
         testCreateCourierWithoutLogin();
         testCreateCourierWithoutPassword();
     }
@@ -96,9 +110,13 @@ public class CreateCourierTests {
     @Test
     @DisplayName("Создание курьера без обязательного имени - ошибка")
     public void testCreateCourierWithoutRequiredFirstName() {
+        // Сохраняем логин в переменную класса на случай бага
+        login = CourierHelper.getUniqueLogin();
+        password = "1234";
+
         Map<String, String> requestBody = new HashMap<>();
-        requestBody.put("login", CourierHelper.getUniqueLogin());
-        requestBody.put("password", "1234");
+        requestBody.put("login", login);
+        requestBody.put("password", password);
         Response response = sendCreateCourierRequest(requestBody);
         response.then().statusCode(400);
     }
@@ -107,6 +125,10 @@ public class CreateCourierTests {
     @Description("Проверка ошибки при создании курьера с пустыми полями")
     @DisplayName("Создание курьера с пустыми полями")
     public void testCreateCourierWithEmptyFields() {
+        // Для пустых полей сбрасываем переменные
+        login = null;
+        password = null;
+
         Map<String, String> requestBody = createCourierRequestBody("", "", "");
         Response response = sendCreateCourierRequest(requestBody);
         verifyMissingDataError(response);
@@ -115,21 +137,49 @@ public class CreateCourierTests {
 
 
     private void testCreateCourierWithoutLogin() {
+        // Генерируем и сохраняем логин на случай бага
+        String tempLogin = CourierHelper.getUniqueLogin();
+        String tempPassword = "1234";
+
         Map<String, String> requestBody = new HashMap<>();
-        requestBody.put("password", "1234");
+        requestBody.put("password", tempPassword);
         requestBody.put("firstName", CourierHelper.getUniqueFirstName());
 
         Response response = sendCreateCourierRequest(requestBody);
         verifyMissingDataError(response);
+
+        // Проверяем, не создался ли курьер (баг)
+        checkForUnexpectedCourier(tempLogin, tempPassword);
     }
 
     private void testCreateCourierWithoutPassword() {
+        // Генерируем и сохраняем логин на случай бага
+        String tempLogin = CourierHelper.getUniqueLogin();
+        String tempPassword = "1234";
+
         Map<String, String> requestBody = new HashMap<>();
-        requestBody.put("login", CourierHelper.getUniqueLogin());
+        requestBody.put("login", tempLogin);
         requestBody.put("firstName", CourierHelper.getUniqueFirstName());
 
         Response response = sendCreateCourierRequest(requestBody);
         verifyMissingDataError(response);
+
+        // Проверяем, не создался ли курьер (баг)
+        checkForUnexpectedCourier(tempLogin, tempPassword);
+    }
+
+    private void checkForUnexpectedCourier(String login, String password) {
+        try {
+            // Пробуем залогиниться - если получится, значит курьер создался (баг)
+            String courierId = CourierHelper.loginCourierAndGetId(login, password);
+            if (courierId != null) {
+                System.out.println("БАГ! Курьер создался без обязательных полей: " + login);
+                System.out.println("Удаляю ошибочно созданного курьера");
+                CourierHelper.deleteCourierIfExists(login, password);
+            }
+        } catch (Exception e) {
+            // Ожидаемо - курьер не создан
+        }
     }
 
     @Step("Создание тела запроса для курьера: логин={login}, пароль={password}, имя={firstName}")
